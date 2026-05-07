@@ -21,8 +21,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OmniVoice",
-  description: "Interfejs do klonowania i syntezy głosu z wykorzystaniem OmniVoice",
+  title: "Mimiq",
+  description: "Interfejs do klonowania i syntezy głosu",
 };
 
 export default function RootLayout({

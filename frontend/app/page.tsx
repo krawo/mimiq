@@ -38,7 +38,7 @@ export default function Home() {
         <div className="flex items-center gap-3">
           <span className="text-accent text-lg">▲</span>
           <h1 className="font-display text-base font-700 tracking-widest uppercase text-foreground">
-            OmniVoice
+            Mimiq
           </h1>
         </div>
 

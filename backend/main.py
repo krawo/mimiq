@@ -1,6 +1,6 @@
 """
-OmniVoice Backend — FastAPI
----------------------------
+Mimiq Backend — FastAPI
+-----------------------
 Ładuje model OmniVoice raz przy starcie, eksponuje endpointy
 do zarządzania głosami, generowania audio i historii.
 """
@@ -70,7 +70,7 @@ async def lifespan(app: FastAPI):
     print("[ lifespan ] Shutdown.")
 
 
-app = FastAPI(title="OmniVoice API", lifespan=lifespan)
+app = FastAPI(title="Mimiq API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

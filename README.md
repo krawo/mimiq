@@ -1,4 +1,4 @@
-# OmniVoice Studio
+# Mimiq
 
 A local web application for voice cloning using [OmniVoice](https://github.com/k2-fsa/OmniVoice) — a state-of-the-art multilingual TTS model supporting 600+ languages.
 
