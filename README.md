@@ -101,7 +101,11 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 python main.py
 ```
 
-On first run, the OmniVoice model (~6 GB) and Whisper medium (~1.5 GB) will be downloaded automatically from HuggingFace. This takes a few minutes — subsequent starts are instant.
+On first run, two models are downloaded automatically:
+- **OmniVoice** (~6 GB) — from HuggingFace
+- **Whisper medium** (~1.5 GB) — from OpenAI's CDN
+
+This takes a few minutes — subsequent starts are instant.
 
 You should see:
 ```
