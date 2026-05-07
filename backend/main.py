@@ -7,10 +7,14 @@ do zarządzania głosami, generowania audio i historii.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
+import threading
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +40,11 @@ HISTORY_DIR.mkdir(parents=True, exist_ok=True)
 omnivoice_model = None
 whisper_model = None
 samplerate = 24000  # domyślne dla OmniVoice
+
+# ── Śledzenie postępu generowania ────────────────────────────────────
+_generation_jobs: dict = {}
+_generation_lock = threading.Lock()
+_executor = ThreadPoolExecutor(max_workers=1)
 
 
 # ── Lifespan ─────────────────────────────────────────────────────────
@@ -279,15 +288,32 @@ def delete_voice(voice_id: str):
     return {"ok": True}
 
 
-@app.post("/generate")
-async def generate_audio(req: GenerateRequest):
-    if omnivoice_model is None:
-        raise HTTPException(status_code=503, detail="OmniVoice model not loaded")
+def _run_generation_job(job_id: str, req: GenerateRequest, voice: dict, ref_audio_path: Path):
+    """Uruchamia generowanie w osobnym wątku i aktualizuje postęp."""
+    # Szacowany czas (sekundy) – przybliżenie dla CPU
+    est_seconds = max(5, len(req.text) * 1.0 + req.num_step * 0.2)
+    start_time = time.time()
 
-    voice = _load_voice(req.voice_id)
-    ref_audio_path = VOICES_DIR / req.voice_id / voice["audio_filename"]
-    if not ref_audio_path.exists():
-        raise HTTPException(status_code=404, detail="Reference audio not found")
+    def _update_progress():
+        while True:
+            with _generation_lock:
+                job = _generation_jobs.get(job_id)
+                if not job or job["status"] != "processing":
+                    break
+            elapsed = time.time() - start_time
+            if elapsed <= est_seconds:
+                pct = int((elapsed / est_seconds) * 90)
+            else:
+                # po przekroczeniu estymacji pełzniemy wolno od 90% do 99%
+                overtime = elapsed - est_seconds
+                pct = min(99, 90 + int((overtime / (overtime + 30)) * 9))
+            with _generation_lock:
+                if job_id in _generation_jobs:
+                    _generation_jobs[job_id]["progress"] = pct
+            time.sleep(0.5)
+
+    progress_thread = threading.Thread(target=_update_progress, daemon=True)
+    progress_thread.start()
 
     try:
         audios = omnivoice_model.generate(
@@ -301,38 +327,76 @@ async def generate_audio(req: GenerateRequest):
             denoise=req.denoise,
             postprocess_output=req.postprocess_output,
         )
+
+        item_id = uuid.uuid4().hex[:12]
+        item_dir = HISTORY_DIR / item_id
+        item_dir.mkdir(parents=True, exist_ok=True)
+        out_wav = item_dir / "output.wav"
+        sr = getattr(omnivoice_model, "sampling_rate", 24000)
+        sf.write(str(out_wav), audios[0], sr)
+
+        meta = {
+            "id": item_id,
+            "text": req.text,
+            "voice_id": req.voice_id,
+            "voice_name": voice["name"],
+            "preset": req.preset,
+            "audio_filename": "output.wav",
+            "created_at": datetime.utcnow().isoformat(),
+            "params": {
+                "num_step": req.num_step,
+                "guidance_scale": req.guidance_scale,
+                "language": req.language,
+                "speed": req.speed,
+                "denoise": req.denoise,
+                "postprocess_output": req.postprocess_output,
+            },
+        }
+        (item_dir / "metadata.json").write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+        with _generation_lock:
+            _generation_jobs[job_id] = {
+                "status": "done",
+                "progress": 100,
+                "audio_url": f"/audio/history/{item_id}/output.wav",
+            }
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Generation error: {e}")
+        with _generation_lock:
+            _generation_jobs[job_id] = {
+                "status": "error",
+                "progress": 0,
+                "error": str(e),
+            }
 
-    item_id = uuid.uuid4().hex[:12]
-    item_dir = HISTORY_DIR / item_id
-    item_dir.mkdir(parents=True, exist_ok=True)
-    out_wav = item_dir / "output.wav"
-    sr = getattr(omnivoice_model, "sampling_rate", 24000)
-    sf.write(str(out_wav), audios[0], sr)
 
-    meta = {
-        "id": item_id,
-        "text": req.text,
-        "voice_id": req.voice_id,
-        "voice_name": voice["name"],
-        "preset": req.preset,
-        "audio_filename": "output.wav",
-        "created_at": datetime.utcnow().isoformat(),
-        "params": {
-            "num_step": req.num_step,
-            "guidance_scale": req.guidance_scale,
-            "language": req.language,
-            "speed": req.speed,
-            "denoise": req.denoise,
-            "postprocess_output": req.postprocess_output,
-        },
-    }
-    (item_dir / "metadata.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+@app.post("/generate")
+async def generate_audio(req: GenerateRequest):
+    if omnivoice_model is None:
+        raise HTTPException(status_code=503, detail="OmniVoice model not loaded")
 
-    return {"id": item_id, "audio_url": f"/audio/history/{item_id}/output.wav"}
+    voice = _load_voice(req.voice_id)
+    ref_audio_path = VOICES_DIR / req.voice_id / voice["audio_filename"]
+    if not ref_audio_path.exists():
+        raise HTTPException(status_code=404, detail="Reference audio not found")
+
+    job_id = uuid.uuid4().hex[:12]
+    with _generation_lock:
+        _generation_jobs[job_id] = {"status": "processing", "progress": 0}
+
+    _executor.submit(_run_generation_job, job_id, req, voice, ref_audio_path)
+
+    return {"id": job_id, "status": "processing"}
+
+
+@app.get("/generate/{job_id}/status")
+def get_generation_status(job_id: str):
+    with _generation_lock:
+        job = _generation_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
 
 
 @app.get("/history", response_model=List[HistoryItem])
@@ -367,4 +431,4 @@ def serve_history_audio(item_id: str, filename: str):
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True, reload_dirs=[str(BASE_DIR)])

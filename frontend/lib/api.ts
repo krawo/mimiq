@@ -37,6 +37,18 @@ export interface HealthStatus {
   whisper_ready: boolean;
 }
 
+export interface GenerateStatus {
+  status: "processing" | "done" | "error";
+  progress: number;
+  audio_url?: string;
+  error?: string;
+}
+
+export interface GenerateResponse {
+  id: string;
+  status: "processing";
+}
+
 async function fetchJson<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, options);
   if (!res.ok) {
@@ -91,12 +103,16 @@ export async function transcribeAudio(file: File, language: string): Promise<{ t
   return fetchJson("/transcribe", { method: "POST", body: form });
 }
 
-export async function generateAudio(req: GenerateRequest): Promise<{ id: string; audio_url: string }> {
+export async function generateAudio(req: GenerateRequest): Promise<GenerateResponse> {
   return fetchJson("/generate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(req),
   });
+}
+
+export async function getGenerateStatus(jobId: string): Promise<GenerateStatus> {
+  return fetchJson(`/generate/${jobId}/status`);
 }
 
 export async function getHistory(): Promise<HistoryItem[]> {

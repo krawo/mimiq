@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { generateAudio, Voice, getAudioUrl } from "@/lib/api";
+import { useState, useEffect, useRef } from "react";
+import { generateAudio, getGenerateStatus, Voice, getAudioUrl } from "@/lib/api";
 import { ParameterPresets, PresetKey, AdvancedParams } from "./ParameterPresets";
 
 interface GeneratorProps {
@@ -21,8 +21,10 @@ export function Generator({ selectedVoice, onGenerated }: GeneratorProps) {
     postprocess_output: false,
   });
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (selectedVoice?.language) {
@@ -30,19 +32,53 @@ export function Generator({ selectedVoice, onGenerated }: GeneratorProps) {
     }
   }, [selectedVoice?.id]);
 
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, []);
+
   const handleGenerate = async () => {
     if (!selectedVoice) { setError("Wybierz głos z biblioteki."); return; }
     if (!text.trim()) { setError("Wpisz tekst do syntezy."); return; }
     setError("");
+    setResultUrl(null);
     setLoading(true);
+    setProgress(0);
+
     try {
-      const res = await generateAudio({ text: text.trim(), voice_id: selectedVoice.id, preset, ...advanced });
-      setResultUrl(getAudioUrl(res.audio_url));
-      onGenerated();
+      const { id: jobId } = await generateAudio({
+        text: text.trim(),
+        voice_id: selectedVoice.id,
+        preset,
+        ...advanced,
+      });
+
+      pollRef.current = setInterval(async () => {
+        try {
+          const status = await getGenerateStatus(jobId);
+          setProgress(status.progress);
+
+          if (status.status === "done" && status.audio_url) {
+            clearInterval(pollRef.current!);
+            pollRef.current = null;
+            setResultUrl(getAudioUrl(status.audio_url));
+            setLoading(false);
+            setProgress(100);
+            onGenerated();
+          } else if (status.status === "error") {
+            clearInterval(pollRef.current!);
+            pollRef.current = null;
+            setLoading(false);
+            setError("Błąd generowania: " + (status.error || "nieznany błąd"));
+          }
+        } catch {
+          // polling error – ignorujemy, spróbujemy ponownie za chwilę
+        }
+      }, 1000);
     } catch (e) {
-      setError("Błąd generowania: " + (e instanceof Error ? e.message : String(e)));
-    } finally {
       setLoading(false);
+      setError("Błąd generowania: " + (e instanceof Error ? e.message : String(e)));
     }
   };
 
@@ -88,6 +124,31 @@ export function Generator({ selectedVoice, onGenerated }: GeneratorProps) {
       {error && (
         <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 px-3 py-2 rounded-md font-mono">
           {error}
+        </div>
+      )}
+
+      {/* Progress bar */}
+      {loading && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground">
+            <span className="uppercase tracking-widest">Generowanie</span>
+            <span>{progress}%</span>
+          </div>
+          <div className="w-full h-2 bg-surface-2 rounded-full overflow-hidden border border-border">
+            <div
+              className="h-full bg-gradient-to-r from-accent to-accent/70 rounded-full transition-all duration-500 ease-out"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          {progress < 100 && (
+            <p className="text-[10px] font-mono text-muted-foreground/60">
+              {progress < 30
+                ? "Przygotowywanie modelu..."
+                : progress < 85
+                ? "Generowanie audio..."
+                : "Kończenie..."}
+            </p>
+          )}
         </div>
       )}
 
