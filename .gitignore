@@ -1,0 +1,43 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# Backend data (voice profiles & generation history — user-specific)
+backend/data/voices/*/
+backend/data/history/*/
+
+# Temporary files created by backend
+backend/_tmp_*
+
+# Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# Claude Code
+.claude/
+
+# Audio & personal files (development samples)
+*.wav
+*.ogg
+*.mp3
+*.m4a
+*.mp4
+*.flac
+generuj*.sh
+tekst*.txt
+output*.wav
+clone_voice.py
+PLAN.md
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+frontend/README.md
