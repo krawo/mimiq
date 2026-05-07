@@ -35,8 +35,8 @@ At least **8 GB RAM** recommended. The model weights are ~6 GB and are downloade
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/omnivoice-studio.git
-cd omnivoice-studio
+git clone https://github.com/krawo/mimiq.git
+cd mimiq
 ```
 
 ### 2. Backend — Python environment
